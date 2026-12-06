@@ -1,0 +1,59 @@
+# Save as: .github/workflows/deploy-web.yml
+name: Deploy web app (GitHub Pages)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FIREBASE_ENV_JSON: ${{ secrets.FIREBASE_ENV_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Write Firebase config
+        if: env.FIREBASE_ENV_JSON != ''
+        run: printf '%s' "$FIREBASE_ENV_JSON" > firebase.env.json
+
+      - run: flutter pub get
+
+      - name: Build web
+        run: |
+          BASE="/${{ github.event.repository.name }}/"
+          if [ -f firebase.env.json ]; then
+            flutter build web --release --base-href "$BASE" --dart-define-from-file=firebase.env.json
+          else
+            flutter build web --release --base-href "$BASE"
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
