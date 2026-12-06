@@ -43,9 +43,17 @@ flutter pub get
 flutter run            # a phone, or: flutter run -d chrome
 ```
 
-With no Firebase keys the app runs in **single-device mode**: sign in with any
-number, any 6-digit code, and the family lives on that phone. Add the keys from
+With no Firebase keys the app runs **on this phone**: sign in with any number,
+any 6-digit code, and the whole journey works, family, map, home and away,
+activity and SOS, all stored on the device. Add the keys from
 [`docs/SETUP.md`](docs/SETUP.md) and the same build shares data between phones.
+
+> **Placeholders are never used.** `lib/data/firebase_config.dart` ships with
+> values that start with `PASTE_ME_`. A build that still contains them is
+> treated as having no Firebase at all: it never starts Firebase and never shows
+> a Firebase error. `grep -rn PASTE_ME lib/` should only ever match that file.
+> A half filled or malformed config is rejected the same way, so "API key not
+> valid" cannot reach a user.
 
 ```bash
 flutter analyze                        # clean

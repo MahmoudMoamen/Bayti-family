@@ -76,8 +76,8 @@ class ModeNote extends StatelessWidget {
         Flexible(
           child: Text(
             shared
-                ? 'Shared mode · $label'
-                : 'This device only · $label',
+                ? 'Syncing with your family across phones'
+                : 'Saved on this phone · syncing across phones needs Firebase',
             style: AppText.micro.copyWith(
               fontSize: 10.5,
               color: AppColors.faint,

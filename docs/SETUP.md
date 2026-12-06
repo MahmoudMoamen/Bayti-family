@@ -3,6 +3,12 @@
 This is the part that lets two phones see each other. You only do it once, and
 the app keeps working on one phone until you do.
 
+**Until you finish this, the app runs on this phone only, and that is a
+supported way to use it.** It does not try Firebase in the background and it
+never shows a Firebase error. The placeholders in `lib/data/firebase_config.dart`
+start with `PASTE_ME_` and are treated as "no project here"; a value that is
+half filled or not shaped like a real key is treated the same way.
+
 Time: about 15 minutes. You need a Google account.
 
 ## 1. Make a Firebase project

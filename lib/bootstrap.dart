@@ -32,16 +32,24 @@ class AppDeps {
   final DateTime Function() clock;
 }
 
-/// Picks the backend: Firebase when a project is configured, local otherwise.
+/// Picks the backend: Firebase only when a real project is compiled in,
+/// local otherwise.
+///
+/// The check is deliberately strict. A build with placeholder or malformed
+/// values never starts Firebase, because starting it produces "API key not
+/// valid" on the sign-in screen instead of an app that just works on one phone.
 Future<BaytiBackend> resolveBackend(KeyValueStore store) async {
-  if (FirebaseConfig.isConfigured) {
+  final problem = FirebaseConfig.problem;
+  if (problem == null) {
     final firebase = FirebaseBackend();
     try {
       await firebase.init();
       return firebase;
     } on Object catch (error) {
-      debugPrint('Firebase could not start, using this device only: $error');
+      debugPrint('Bayti: Firebase did not start, using this device only: $error');
     }
+  } else {
+    debugPrint('Bayti: this device only, $problem.');
   }
   final local = LocalBackend(store);
   await local.init();
@@ -65,5 +73,6 @@ AppController controllerFor(AppDeps deps) {
     settingsStore: SettingsStore(deps.store),
     location: deps.location,
     launcher: deps.launcher,
+    localFallback: () => LocalBackend(deps.store),
   );
 }

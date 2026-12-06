@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart';
+import '../../data/backend.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
 import '../../widgets/app_button.dart';
@@ -45,7 +46,7 @@ class _FamilySetupScreenState extends State<FamilySetupScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
-    final shared = controller.backend.modeLabel == 'Firebase · shared';
+    final shared = controller.backend.mode == BackendMode.firebase;
     return Scaffold(
       body: SafeArea(
         child: ListView(

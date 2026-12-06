@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart';
+import '../../data/backend.dart';
 import '../../services/location_service.dart';
 import '../../state/app_controller.dart';
 import '../../theme/app_colors.dart';
@@ -177,9 +178,10 @@ class SettingsScreen extends StatelessWidget {
               _Row(
                 icon: Icons.cloud_outlined,
                 title: 'Mode',
-                subtitle: controller.modeLabel == 'Firebase · shared'
+                subtitle: controller.backend.mode == BackendMode.firebase
                     ? 'Phone sign-in and Firestore are configured'
-                    : 'Add Firebase keys to share between phones (docs/SETUP.md)',
+                    : 'Everything is saved on this phone. Syncing across phones '
+                        'needs Firebase (docs/SETUP.md).',
                 value: controller.modeLabel,
               ),
               _Row(

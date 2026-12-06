@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart';
+import '../../data/backend.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
 import '../../widgets/app_button.dart';
@@ -40,7 +41,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
-    final shared = controller.backend.modeLabel == 'Firebase · shared';
+    final shared = controller.backend.mode == BackendMode.firebase;
     return Scaffold(
       body: Stack(
         children: [
@@ -93,7 +94,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
                     child: Text(
                       shared
                           ? 'We will text you a 6-digit code.'
-                          : 'Single-device mode: any 6-digit code works.',
+                          : 'Any 6-digit code works on this phone.',
                       style: AppText.micro.copyWith(color: AppColors.faint),
                     ),
                   ),

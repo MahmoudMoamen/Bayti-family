@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/backend.dart';
-import '../data/local_backend.dart' show BackendException;
+import '../data/local_backend.dart';
+import '../services/friendly_errors.dart';
 import '../models/activity_event.dart';
 import '../models/family.dart';
 import '../models/family_member.dart';
@@ -36,9 +37,16 @@ class AppController extends ChangeNotifier {
     required this.launcher,
     DateTime Function()? clock,
     this.countdownSeconds = 5,
+    this.localFallback,
   }) : _clock = clock ?? DateTime.now;
 
-  final BaytiBackend backend;
+  /// Swapped for a local backend if Firebase turns out to be unusable, so a
+  /// bad config can never leave the user stuck on a failing sign-in screen.
+  BaytiBackend backend;
+
+  /// Builds a local backend over the same storage. Null in tests that do not
+  /// exercise the fallback.
+  final LocalBackend Function()? localFallback;
   final SettingsStore settingsStore;
   final LocationService location;
   final LinkLauncher launcher;
@@ -136,18 +144,17 @@ class AppController extends ChangeNotifier {
     errorMessage = null;
     _notify();
     try {
-      final challenge = await backend.startPhoneSignIn(digits);
-      pendingPhone = digits;
-      if (challenge.autoSignedIn && challenge.autoProfile != null) {
-        await _afterSignIn(challenge.autoProfile!);
-      } else {
-        challengeId = challenge.challengeId;
-        codeHint = challenge.localHint;
-        phase = AppPhase.onboarding;
-        step = OnboardingStep.code;
-      }
+      await _startPhoneSignIn(digits);
     } on Object catch (error) {
-      _fail(_messageFor(error));
+      if (await _recoverToLocal(error)) {
+        try {
+          await _startPhoneSignIn(digits);
+        } on Object catch (retry) {
+          _fail(_messageFor(retry));
+        }
+      } else {
+        _fail(_messageFor(error));
+      }
     } finally {
       busy = false;
       _notify();
@@ -163,14 +170,18 @@ class AppController extends ChangeNotifier {
     errorMessage = null;
     _notify();
     try {
-      final signedIn = await backend.confirmPhoneSignIn(
-        challengeId: challengeId,
-        phone: pendingPhone,
-        code: code,
-      );
-      await _afterSignIn(signedIn);
+      await _confirmPhoneSignIn(code);
     } on Object catch (error) {
-      _fail(_messageFor(error));
+      if (await _recoverToLocal(error)) {
+        try {
+          await _startPhoneSignIn(pendingPhone);
+          await _confirmPhoneSignIn(code);
+        } on Object catch (retry) {
+          _fail(_messageFor(retry));
+        }
+      } else {
+        _fail(_messageFor(error));
+      }
     } finally {
       busy = false;
       _notify();
@@ -186,6 +197,44 @@ class AppController extends ChangeNotifier {
     errorMessage = null;
     step = OnboardingStep.phone;
     _notify();
+  }
+
+  Future<void> _startPhoneSignIn(String digits) async {
+    final challenge = await backend.startPhoneSignIn(digits);
+    pendingPhone = digits;
+    if (challenge.autoSignedIn && challenge.autoProfile != null) {
+      await _afterSignIn(challenge.autoProfile!);
+    } else {
+      challengeId = challenge.challengeId;
+      codeHint = challenge.localHint;
+      phase = AppPhase.onboarding;
+      step = OnboardingStep.code;
+    }
+  }
+
+  Future<void> _confirmPhoneSignIn(String code) async {
+    final signedIn = await backend.confirmPhoneSignIn(
+      challengeId: challengeId,
+      phone: pendingPhone,
+      code: code,
+    );
+    await _afterSignIn(signedIn);
+  }
+
+  /// A Firebase build that cannot actually talk to its project is treated as
+  /// no Firebase at all: switch to this-device mode and carry on.
+  Future<bool> _recoverToLocal(Object error) async {
+    if (backend.mode != BackendMode.firebase) return false;
+    if (!isConfigurationError(error)) return false;
+    final make = localFallback;
+    if (make == null) return false;
+    final local = make();
+    await local.init();
+    backend = local;
+    debugPrint(
+      'Bayti: Firebase rejected this build, continuing on this device: $error',
+    );
+    return true;
   }
 
   Future<void> _afterSignIn(UserProfile signedIn) async {
@@ -940,11 +989,7 @@ class AppController extends ChangeNotifier {
     errorMessage = message;
   }
 
-  String _messageFor(Object error) {
-    if (error is BackendException) return error.message;
-    final text = error.toString();
-    return text.replaceFirst('Exception: ', '');
-  }
+  String _messageFor(Object error) => friendlyMessage(error);
 
   void _notify() {
     if (_disposed) return;
