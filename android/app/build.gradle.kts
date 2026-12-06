@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.bayti.bayti_family"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android compiles against SDK 37, so the app must too.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
