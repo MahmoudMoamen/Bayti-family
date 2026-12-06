@@ -239,7 +239,7 @@ void main() {
 
   testWidgets('10 sos countdown', (tester) async {
     final harness = Harness();
-    final controller = await harness.signUp();
+    final controller = await harness.signUp(countdownSeconds: 8);
     await shoot(
       tester,
       '10_sos_countdown',
