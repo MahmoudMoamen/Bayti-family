@@ -8,14 +8,11 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:bayti_family/app.dart';
-import 'package:bayti_family/screens/activity/activity_screen.dart';
-import 'package:bayti_family/screens/family/family_screen.dart';
 import 'package:bayti_family/screens/family/member_detail_screen.dart';
 import 'package:bayti_family/screens/onboarding/family_setup_screen.dart';
 import 'package:bayti_family/screens/onboarding/otp_screen.dart';
 import 'package:bayti_family/screens/onboarding/phone_screen.dart';
 import 'package:bayti_family/screens/onboarding/profile_screen.dart';
-import 'package:bayti_family/screens/settings/settings_screen.dart';
 import 'package:bayti_family/screens/shell/home_shell.dart';
 import 'package:bayti_family/screens/sos/sos_screen.dart';
 import 'package:bayti_family/state/app_controller.dart';
@@ -95,6 +92,19 @@ void main() {
     if (beforeShot != null) {
       await beforeShot(tester);
     }
+
+    // Nothing may render in the fallback text style: a Text outside a
+    // Material/Scaffold inherits WidgetsApp's monospace error style and paints
+    // as solid boxes in the PNGs.
+    final stray = <String>[];
+    for (final element in tester.elementList(find.byType(Text))) {
+      final text = element.widget as Text;
+      final resolved = DefaultTextStyle.of(element).style.merge(text.style);
+      if (resolved.fontFamily != 'Inter') {
+        stray.add('${text.data ?? text.textSpan?.toPlainText()} -> ${resolved.fontFamily}');
+      }
+    }
+    expect(stray, isEmpty, reason: 'Text outside an Inter style: $stray');
 
     final boundary =
         key.currentContext!.findRenderObject() as RenderRepaintBoundary;
@@ -184,7 +194,7 @@ void main() {
       tester,
       '06_family',
       controller: controller,
-      child: const FamilyScreen(),
+      child: HomeShell(tiles: OfflineTileProvider()),
     );
   });
 
@@ -206,22 +216,24 @@ void main() {
   testWidgets('08 activity', (tester) async {
     final harness = Harness();
     final controller = await harness.signUp();
+    controller.setTab(2);
     await shoot(
       tester,
       '08_activity',
       controller: controller,
-      child: const ActivityScreen(),
+      child: HomeShell(tiles: OfflineTileProvider()),
     );
   });
 
   testWidgets('09 settings', (tester) async {
     final harness = Harness();
     final controller = await harness.signUp();
+    controller.setTab(3);
     await shoot(
       tester,
       '09_settings',
       controller: controller,
-      child: const SettingsScreen(),
+      child: HomeShell(tiles: OfflineTileProvider()),
     );
   });
 
