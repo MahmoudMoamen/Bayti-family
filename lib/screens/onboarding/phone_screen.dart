@@ -1,11 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
 import '../../widgets/app_button.dart';
-import 'otp_screen.dart';
+import '../../widgets/brand_mark.dart';
+import '../../widgets/error_banner.dart';
 
 class PhoneScreen extends StatefulWidget {
   const PhoneScreen({super.key});
@@ -23,17 +24,23 @@ class _PhoneScreenState extends State<PhoneScreen> {
     super.dispose();
   }
 
-  void _continue() {
-    final state = AppScope.of(context);
-    final digits = _controller.text.trim();
-    state.setPendingPhone(digits.isEmpty ? '100 123 4567' : digits);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const OtpScreen()),
-    );
+  String _normalise(String raw) {
+    var digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('00')) digits = digits.substring(2);
+    if (digits.startsWith('0')) digits = '20${digits.substring(1)}';
+    if (digits.length == 10 && digits.startsWith('1')) digits = '20$digits';
+    return digits;
+  }
+
+  Future<void> _send() async {
+    final controller = AppScope.of(context);
+    await controller.requestCode(_normalise(_controller.text));
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final shared = controller.backend.modeLabel == 'Firebase · shared';
     return Scaffold(
       body: Stack(
         children: [
@@ -66,21 +73,33 @@ class _PhoneScreenState extends State<PhoneScreen> {
                     style: AppText.body.copyWith(fontSize: 15.5),
                   ),
                   const Spacer(flex: 4),
-                  _PhoneField(controller: _controller, onSubmit: _continue),
+                  _PhoneField(controller: _controller, onSubmit: _send),
+                  if (controller.errorMessage != null) ...[
+                    const SizedBox(height: 12),
+                    ErrorBanner(
+                      message: controller.errorMessage!,
+                      onDismiss: controller.clearError,
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   PrimaryButton(
                     label: 'Send code',
                     icon: Icons.arrow_forward_rounded,
-                    onPressed: _continue,
+                    loading: controller.busy,
+                    onPressed: _send,
                   ),
                   const SizedBox(height: 14),
                   Center(
                     child: Text(
-                      'Demo build · any number works, the code is 123456',
+                      shared
+                          ? 'We will text you a 6-digit code.'
+                          : 'Single-device mode: any 6-digit code works.',
                       style: AppText.micro.copyWith(color: AppColors.faint),
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
+                  ModeNote(label: controller.modeLabel, shared: shared),
+                  const SizedBox(height: 14),
                   Row(
                     children: [
                       const Icon(
@@ -115,26 +134,7 @@ class _BrandRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [AppColors.primary, AppColors.primaryDark],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withValues(alpha: 0.3),
-                blurRadius: 16,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: const Icon(Icons.home_rounded, color: Colors.white, size: 22),
-        ),
+        const BrandMark(size: 42),
         const SizedBox(width: 11),
         Text(
           'Bayti',
@@ -205,7 +205,10 @@ class _PhoneField extends StatelessWidget {
             child: TextField(
               controller: controller,
               keyboardType: TextInputType.phone,
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]'))],
+              autofillHints: const <String>[AutofillHints.telephoneNumber],
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]')),
+              ],
               onSubmitted: (_) => onSubmit(),
               style: const TextStyle(
                 fontSize: 16,

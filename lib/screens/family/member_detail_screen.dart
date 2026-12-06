@@ -1,29 +1,40 @@
+import 'package:flutter_map/flutter_map.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart';
-import '../../data/sample_data.dart';
+import '../../models/family_member.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
 import '../../utils/time_format.dart';
 import '../../widgets/app_button.dart';
-import '../../widgets/family_map.dart';
+import '../../widgets/bayti_map.dart';
 import '../../widgets/member_avatar.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/status_pill.dart';
 
 class MemberDetailScreen extends StatelessWidget {
-  const MemberDetailScreen({super.key, required this.memberId});
+  const MemberDetailScreen({super.key, required this.memberId, this.tiles});
 
   final String memberId;
+  final TileProvider? tiles;
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    final member = state.family.memberById(memberId);
+    final controller = AppScope.of(context);
+    final family = controller.family;
+    FamilyMember? member;
+    for (final candidate in controller.members) {
+      if (candidate.id == memberId) member = candidate;
+    }
+    if (member == null || family == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final person = member;
     final double top = MediaQuery.of(context).padding.top;
-    final fx = (member.lon - MapWindow.west) / (MapWindow.east - MapWindow.west);
-    final fy =
-        (MapWindow.north - member.lat) / (MapWindow.north - MapWindow.south);
+    final places = controller.activity
+        .where((event) => event.memberId == person.id)
+        .take(3)
+        .toList();
 
     return Scaffold(
       body: Stack(
@@ -33,14 +44,15 @@ class MemberDetailScreen extends StatelessWidget {
             left: 0,
             right: 0,
             height: 360,
-            child: FamilyMap(
-              family: state.family,
-              members: [member],
-              selectedId: member.id,
-              zoom: 2.4,
-              center: Offset(fx, fy),
-              showLabels: false,
+            child: BaytiMap(
+              family: family,
+              members: [person],
+              selectedId: person.id,
+              initialZoom: 15,
+              initialCenter: BaytiMap.pointFor(person),
               showGeofence: false,
+              interactive: false,
+              tileProvider: tiles,
             ),
           ),
           Positioned(
@@ -69,14 +81,14 @@ class MemberDetailScreen extends StatelessWidget {
                   const SizedBox(height: 18),
                   Row(
                     children: [
-                      MemberAvatar(member: member, size: 54, showStatus: true),
+                      MemberAvatar(member: person, size: 54, showStatus: true),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              member.name,
+                              person.name,
                               style: AppText.title.copyWith(
                                 fontSize: 20,
                                 letterSpacing: -0.6,
@@ -87,7 +99,7 @@ class MemberDetailScreen extends StatelessWidget {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    member.placeName,
+                                    person.placeName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppText.caption.copyWith(
@@ -95,26 +107,28 @@ class MemberDetailScreen extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '·',
-                                  style: AppText.caption.copyWith(
-                                    color: AppColors.faint,
+                                if (person.lastSeen != null) ...[
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '·',
+                                    style: AppText.caption.copyWith(
+                                      color: AppColors.faint,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  timeAgo(member.lastSeen, now: kDemoNow),
-                                  style: AppText.caption.copyWith(
-                                    fontSize: 12.5,
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    timeAgo(person.lastSeen!),
+                                    style: AppText.caption.copyWith(
+                                      fontSize: 12.5,
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ],
                         ),
                       ),
-                      StatusPill.forMember(member),
+                      StatusPill.forMember(person),
                     ],
                   ),
                   const SizedBox(height: 20),
@@ -125,7 +139,9 @@ class MemberDetailScreen extends StatelessWidget {
                           label: 'Chat',
                           icon: Icons.chat_bubble_outline_rounded,
                           height: 48,
-                          onPressed: () {},
+                          onPressed: () => controller.launcher.message(
+                            person.phone,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -134,7 +150,8 @@ class MemberDetailScreen extends StatelessWidget {
                           label: 'Call',
                           icon: Icons.call_outlined,
                           height: 48,
-                          onPressed: () {},
+                          onPressed: () =>
+                              controller.launcher.call(person.phone),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -143,7 +160,14 @@ class MemberDetailScreen extends StatelessWidget {
                           label: 'Route',
                           icon: Icons.near_me_outlined,
                           height: 48,
-                          onPressed: () {},
+                          onPressed: () {
+                            if (!person.hasPosition) return;
+                            controller.launcher.open(
+                              Uri.parse(
+                                'https://www.google.com/maps/dir/?api=1&destination=${person.lat},${person.lon}',
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
@@ -164,36 +188,83 @@ class MemberDetailScreen extends StatelessWidget {
                         _Stat(
                           icon: Icons.battery_full,
                           label: 'Battery',
-                          value: '${member.battery}%',
-                          warn: member.batteryLow,
+                          value: person.battery == null
+                              ? 'Not sent'
+                              : '${person.battery}%',
+                          warn: person.battery != null &&
+                              person.battery! <=
+                                  controller.settings.lowBatteryThreshold,
                         ),
                         const _VDivider(),
                         _Stat(
                           icon: Icons.speed_rounded,
                           label: 'Speed',
-                          value: member.speedKmh > 0
-                              ? '${member.speedKmh.toStringAsFixed(0)} km/h'
+                          value: person.speedKmh > 1
+                              ? '${person.speedKmh.toStringAsFixed(0)} km/h'
                               : 'Still',
                         ),
                         const _VDivider(),
                         _Stat(
                           icon: Icons.update_rounded,
                           label: 'Updated',
-                          value: shortAgo(member.lastSeen, now: kDemoNow),
+                          value: person.lastSeen == null
+                              ? '—'
+                              : shortAgo(person.lastSeen!),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 22),
-                  const SectionHeader(title: 'Recent places'),
+                  const SectionHeader(title: 'Recent activity'),
                   const SizedBox(height: 14),
-                  _Timeline(
-                    items: [
-                      (member.placeName, 'Now'),
-                      (state.family.homeLabel, 'Today · 7:48 AM'),
-                      ('Nile Corniche', 'Yesterday · 6:20 PM'),
-                    ],
-                  ),
+                  if (places.isEmpty)
+                    Text(
+                      'Nothing yet. Arrivals and departures show up here.',
+                      style: AppText.caption.copyWith(fontSize: 12.5),
+                    )
+                  else
+                    Column(
+                      children: [
+                        for (final event in places)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        event.title,
+                                        style: AppText.bodyMedium.copyWith(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        clockLabel(event.at),
+                                        style: AppText.caption.copyWith(
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   const SizedBox(height: 18),
                   Container(
                     padding: const EdgeInsets.all(14),
@@ -232,11 +303,6 @@ class MemberDetailScreen extends StatelessWidget {
               icon: Icons.arrow_back_rounded,
               onTap: () => Navigator.of(context).pop(),
             ),
-          ),
-          Positioned(
-            top: top + 8,
-            right: 16,
-            child: _RoundButton(icon: Icons.more_horiz_rounded, onTap: () {}),
           ),
         ],
       ),
@@ -302,77 +368,6 @@ class _VDivider extends StatelessWidget {
       height: 34,
       margin: const EdgeInsets.symmetric(horizontal: 12),
       color: AppColors.lineSoft,
-    );
-  }
-}
-
-class _Timeline extends StatelessWidget {
-  const _Timeline({required this.items});
-
-  final List<(String, String)> items;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        for (var i = 0; i < items.length; i++)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 14,
-                child: Column(
-                  children: [
-                    Container(
-                      width: 9,
-                      height: 9,
-                      margin: const EdgeInsets.only(top: 3),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: i == 0 ? AppColors.primary : AppColors.line,
-                        border: i == 0
-                            ? Border.all(
-                                color: AppColors.primary.withValues(alpha: 0.25),
-                                width: 3,
-                              )
-                            : null,
-                      ),
-                    ),
-                    if (i < items.length - 1)
-                      Container(
-                        width: 1.4,
-                        height: 32,
-                        color: AppColors.lineSoft,
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        items[i].$1,
-                        style: AppText.bodyMedium.copyWith(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        items[i].$2,
-                        style: AppText.caption.copyWith(fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-      ],
     );
   }
 }

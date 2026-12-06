@@ -44,7 +44,14 @@ class StatusPill extends StatelessWidget {
         );
       case MemberStatus.offline:
         return StatusPill(
-          label: 'Offline',
+          label: member.sharing ? 'Offline' : 'Paused',
+          color: AppColors.faint,
+          background: AppColors.lineSoft,
+          compact: compact,
+        );
+      case MemberStatus.unknown:
+        return StatusPill(
+          label: 'No GPS yet',
           color: AppColors.faint,
           background: AppColors.lineSoft,
           compact: compact,

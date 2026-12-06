@@ -1,134 +1,132 @@
-# Backend wiring
+# Backend
 
-The app is built so this is additive: `AppState` is the only data source the
-screens read, so a Firestore-backed implementation replaces `sample_data.dart`
-without touching the UI.
+Bayti runs in two modes. The app picks one at start-up in `lib/bootstrap.dart`:
 
-## 1. Auth — phone number
+- **Firebase mode** when `lib/data/firebase_config.dart` has real values (see
+  [SETUP.md](SETUP.md)). Phone numbers are verified by Firebase Auth, and every
+  family lives in Firestore, so two phones see the same family.
+- **Local mode** when the config still holds the `PASTE_ME` placeholders. The
+  same screens run against `LocalBackend`, which keeps state on the device
+  (`shared_preferences`). One phone, no network, no account server. Nothing in
+  the UI is faked: local mode really does create a family, store members and
+  record alerts, it just cannot leave the phone.
 
-```dart
-await FirebaseAuth.instance.verifyPhoneNumber(
-  phoneNumber: '+20$digits',
-  verificationCompleted: (credential) => signIn(credential),
-  verificationFailed: (e) => showError(e),
-  codeSent: (verificationId, _) => pushOtpScreen(verificationId),
-  codeAutoRetrievalTimeout: (_) {},
-);
-```
+Both backends implement `BaytiBackend` (`lib/data/backend.dart`), so no screen
+knows which one is running. A small note appears in Settings and on the family
+screen when the app is in local mode, so you are never guessing.
 
-Then `signInWithCredential(PhoneAuthProvider.credential(verificationId, code))`.
-Replace `OtpScreen._verify` and `PhoneScreen._continue` with these calls. On iOS
-add the APNs key and `FirebaseAppDelegateProxyEnabled` per the FlutterFire docs;
-on Android add your SHA-1/SHA-256 to the Firebase app.
-
-## 2. Firestore shape
+## Firestore data model
 
 ```
+users/{uid}
+  phone: string            // E.164, verified by Firebase Auth
+  name: string
+  photo: string            // initials key or emoji avatar key
+  createdAt: timestamp
+
+inviteCodes/{CODE}         // CODE is 6 characters, uppercase
+  familyId: string
+  createdBy: string        // uid
+  createdAt: timestamp
+
 families/{familyId}
-  name: "Moamen family"
-  inviteCode: "BAYTI-7K2M"
-  home: GeoPoint(29.9602, 31.2569)
-  homeRadiusMeters: 1200
-  members: [uid, ...]
+  name: string
+  ownerUid: string
+  inviteCode: string
+  homeLabel: string
+  homeLat: number
+  homeLng: number
+  radiusMeters: number
+  createdAt: timestamp
 
 families/{familyId}/members/{uid}
-  name, phone, relation, colorHex, role
-  location: GeoPoint          # last fix
-  placeName: "Home · Maadi"
-  status: "home" | "away" | "moving" | "offline"
-  battery: 82
-  speedKmh: 0
-  updatedAt: Timestamp
+  uid: string
+  name: string
+  phone: string
+  photo: string
+  role: string             // 'owner' | 'member'
+  isHome: boolean          // derived from the last fix against the geofence
+  lat: number
+  lng: number
+  accuracyMeters: number
+  updatedAt: timestamp
+  joinedAt: timestamp
+
+families/{familyId}/activity/{eventId}
+  uid: string
+  name: string
+  type: string             // 'arrived' | 'left' | 'joined' | 'sos' | 'location'
+  placeName: string
+  createdAt: timestamp
 
 families/{familyId}/alerts/{alertId}
-  fromUid, fromName, place, createdAt
-  deliveries: { uid: {status, messageId, updatedAt} }
+  fromUid: string
+  fromName: string
+  lat: number
+  lng: number
+  placeName: string
+  message: string
+  createdAt: timestamp
+  deliveries: map          // filled by the Cloud Function, keyed by uid
 ```
 
-Rules (sketch):
+## Who can read what
 
-```
-match /families/{familyId} {
-  allow read: if request.auth.uid in resource.data.members;
-  allow write: if request.auth.uid in resource.data.members;
-  match /members/{uid} {
-    allow read: if request.auth.uid in get(/databases/$(database)/documents/families/$(familyId)).data.members;
-    allow write: if request.auth.uid == uid;
-  }
-  match /alerts/{alertId} {
-    allow create: if request.auth.uid in get(/databases/$(database)/documents/families/$(familyId)).data.members;
-    allow read: if request.auth.uid in get(/databases/$(database)/documents/families/$(familyId)).data.members;
-  }
-}
-```
+Rules live in `firestore.rules`. In short:
 
-Use `geoflutterfire`-style geohash queries or just read the family's member docs —
-a household is small, so one listener per family is fine.
+- A signed-in user can read and write their own `users/{uid}` document.
+- Anyone signed in can read `inviteCodes/{CODE}` (that is how joining works) but
+  only the family owner can create or delete one.
+- A family document and its subcollections are readable and writable only by
+  users who have a member document under that family. Membership is checked by
+  `exists()` on `families/{familyId}/members/$(request.auth.uid)`.
 
-## 3. Location updates
+## Location and the home/away state
 
-Client side, a foreground service (Android) / `CLLocationManager` (iOS) that writes
-`location` + `battery` + `updatedAt` every 30–60 s, and on significant movement.
-Recommended package: `geolocator` + `flutter_background_service`, or
-`background_locator_2`.
+`LocationService` (`lib/services/location_service.dart`) wraps `geolocator`. The
+app asks for permission when the map screen opens, then subscribes to a
+position stream with `LocationAccuracy.high` and a 15 m distance filter. Every
+fix goes through `AppController._handleFix`:
 
-Android `AndroidManifest.xml`:
+1. If the fix is older than 10 minutes (`kStaleFixAfter`), it is ignored.
+2. Distance from home is computed with `distanceMeters` in
+   `lib/services/geofence.dart`. Inside `radiusMeters` means home.
+3. A state change (home to away, or away to home) is written to
+   `members/{uid}.isHome` and appended to `activity`.
+4. Moving faster than 6 km/h updates the live pin without logging an event, so
+   the activity feed stays readable.
 
-```xml
-<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
-<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-```
+The geofence is set by the user: Settings, then "Home location", which takes the
+current fix or a typed label plus coordinates.
 
-Ask for foreground location first, then background in a second prompt (Android 11+
-requires it to be a separate request, and Play Store review requires a recorded
-justification video).
+## SOS
 
-iOS `Info.plist`:
+The red button on the map opens a 5 second countdown (`SosScreen`). When it
+finishes, `AppController.sendSos`:
 
-```xml
-<key>NSLocationWhenInUseUsageDescription</key>
-<string>Bayti shows your family where you are.</string>
-<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-<string>Bayti keeps the family map up to date while the app is closed.</string>
-<key>UIBackgroundModes</key>
-<array><string>location</string><string>fetch</string></array>
-```
+1. Writes `alerts/{alertId}` with the current fix and place name.
+2. Marks the sender's member document as in an alert.
+3. Opens WhatsApp with the alert text addressed to each family member in turn.
+   See [WHATSAPP.md](WHATSAPP.md).
+4. If the Cloud Function is deployed, the alert also goes out from the server to
+   every member without the sender having to touch their phone.
 
-## 4. Home / away detection
+## Cloud Functions
 
-On each fix, compute the distance to `families/{familyId}.home`; inside
-`homeRadiusMeters` → `home`, outside → `away`, moving > 5 km/h → `moving`.
-Better: a Cloud Function that runs the transition and writes an `activity` doc, so
-the feed does not depend on which phone is open.
+`functions/index.js` has one function, `sendSosAlerts`, triggered on
+`families/{familyId}/alerts/{alertId}` creation. It reads the family members,
+sends the approved WhatsApp template to each of them, and writes the per-member
+result back into `deliveries` so the app can show what actually went out.
+Deploy instructions are in [SETUP.md](SETUP.md), step 5.
 
-## 5. SOS fan-out
+## Running the tests
 
-`onCreate` of `families/{familyId}/alerts/{alertId}` → send the WhatsApp template
-to every member except the sender, write `deliveries`, and write one `activity`
-row. See `docs/WHATSAPP.md`.
-
-## 6. Swapping in a live map
-
-`lib/widgets/family_map.dart` draws a bundled image and projects lat/lon with
-`MapWindow.project`. To use a real map, keep the same pin widgets and replace the
-image + projection:
-
-```dart
-FlutterMap(
-  options: MapOptions(initialCenter: LatLng(30.02, 31.24), initialZoom: 13),
-  children: [
-    TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
-    MarkerLayer(markers: [
-      for (final m in family.members)
-        Marker(point: LatLng(m.lat, m.lon), child: MemberPin(member: m)),
-    ]),
-  ],
-)
+```bash
+flutter analyze
+flutter test
 ```
 
-`google_maps_flutter` works too, but needs a key per platform and does not render
-in widget tests.
+`test/app_test.dart` drives the whole journey against a fake backend: sign up,
+create a family, add a member, move inside and outside the geofence, fire an
+SOS, change a setting. `test/screenshots_test.dart` renders every screen at
+iPhone size and writes the PNGs in `screenshots/`.

@@ -33,3 +33,4 @@ class AppColors {
   static const Color washTop = Color(0xFFFCFAF6);
   static const Color washBottom = Color(0xFFEFEBE1);
 }
+

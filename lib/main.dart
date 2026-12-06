@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'bootstrap.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const BaytiApp());
+  final deps = await createDeps();
+  final controller = controllerFor(deps);
+  runApp(BaytiApp(controller: controller, tiles: deps.tiles));
+  unawaited(controller.bootstrap());
 }

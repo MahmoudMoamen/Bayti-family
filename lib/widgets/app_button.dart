@@ -11,6 +11,7 @@ class PrimaryButton extends StatelessWidget {
     this.icon,
     this.height = 56,
     this.color,
+    this.loading = false,
   });
 
   final String label;
@@ -18,42 +19,53 @@ class PrimaryButton extends StatelessWidget {
   final IconData? icon;
   final double height;
   final Color? color;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
     final base = color ?? AppColors.primary;
+    final enabled = onPressed != null && !loading;
     return Container(
       height: height,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: base.withValues(alpha: 0.26),
+            color: base.withValues(alpha: enabled ? 0.26 : 0.1),
             blurRadius: 22,
             offset: const Offset(0, 10),
           ),
         ],
       ),
       child: Material(
-        color: base,
+        color: enabled ? base : base.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(18),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onPressed,
+          onTap: enabled ? onPressed : null,
           child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 18, color: Colors.white),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  label,
-                  style: AppText.button.copyWith(color: Colors.white),
-                ),
-              ],
-            ),
+            child: loading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: Colors.white,
+                    ),
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icon != null) ...[
+                        Icon(icon, size: 18, color: Colors.white),
+                        const SizedBox(width: 8),
+                      ],
+                      Text(
+                        label,
+                        style: AppText.button.copyWith(color: Colors.white),
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -111,8 +123,7 @@ class SoftButton extends StatelessWidget {
                     label,
                     maxLines: 1,
                     softWrap: false,
-                    style: AppText.button
-                        .copyWith(fontSize: 14, color: ink),
+                    style: AppText.button.copyWith(fontSize: 14, color: ink),
                   ),
                 ],
               ),

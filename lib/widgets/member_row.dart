@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/sample_data.dart';
 import '../models/family_member.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
@@ -9,14 +8,22 @@ import 'member_avatar.dart';
 import 'status_pill.dart';
 
 class BatteryTag extends StatelessWidget {
-  const BatteryTag({super.key, required this.battery, this.compact = false});
+  const BatteryTag({
+    super.key,
+    required this.battery,
+    this.compact = false,
+    this.lowThreshold = 20,
+  });
 
-  final int battery;
+  final int? battery;
   final bool compact;
+  final int lowThreshold;
 
   @override
   Widget build(BuildContext context) {
-    final low = battery <= 20;
+    final level = battery;
+    if (level == null) return const SizedBox.shrink();
+    final low = level <= lowThreshold;
     final color = low ? AppColors.amber : AppColors.muted;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -28,7 +35,7 @@ class BatteryTag extends StatelessWidget {
         ),
         const SizedBox(width: 3),
         Text(
-          '$battery%',
+          '$level%',
           style: TextStyle(
             fontSize: compact ? 10.5 : 11.5,
             fontWeight: FontWeight.w600,
@@ -42,10 +49,16 @@ class BatteryTag extends StatelessWidget {
 }
 
 class MemberRow extends StatelessWidget {
-  const MemberRow({super.key, required this.member, this.onTap});
+  const MemberRow({
+    super.key,
+    required this.member,
+    this.onTap,
+    this.lowThreshold = 20,
+  });
 
   final FamilyMember member;
   final VoidCallback? onTap;
+  final int lowThreshold;
 
   @override
   Widget build(BuildContext context) {
@@ -120,15 +133,21 @@ class MemberRow extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        BatteryTag(battery: member.battery, compact: true),
-                        const SizedBox(width: 6),
-                        Text(
-                          shortAgo(member.lastSeen, now: kDemoNow),
-                          style: AppText.micro.copyWith(
-                            fontSize: 10.5,
-                            color: AppColors.faint,
-                          ),
+                        BatteryTag(
+                          battery: member.battery,
+                          compact: true,
+                          lowThreshold: lowThreshold,
                         ),
+                        if (member.lastSeen != null) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            shortAgo(member.lastSeen!),
+                            style: AppText.micro.copyWith(
+                              fontSize: 10.5,
+                              color: AppColors.faint,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ],

@@ -1,12 +1,14 @@
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart';
 import '../../models/family_member.dart';
-import '../../state/app_state.dart';
+import '../../state/app_controller.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
 import '../../widgets/app_button.dart';
-import '../../widgets/family_map.dart';
+import '../../widgets/bayti_map.dart';
 import '../../widgets/member_avatar.dart';
 import '../../widgets/member_row.dart';
 import '../../widgets/sos_button.dart';
@@ -14,10 +16,20 @@ import '../../widgets/status_pill.dart';
 import '../family/member_detail_screen.dart';
 import '../sos/sos_screen.dart';
 
-class MapScreen extends StatelessWidget {
-  const MapScreen({super.key});
+class MapScreen extends StatefulWidget {
+  const MapScreen({super.key, this.tiles});
 
-  void _openMember(BuildContext context, FamilyMember member) {
+  final TileProvider? tiles;
+
+  @override
+  State<MapScreen> createState() => _MapScreenState();
+}
+
+class _MapScreenState extends State<MapScreen> {
+  final MapController _map = MapController();
+
+  void _openMember(AppController controller, FamilyMember member) {
+    controller.selectMember(member.id);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MemberDetailScreen(memberId: member.id),
@@ -25,28 +37,35 @@ class MapScreen extends StatelessWidget {
     );
   }
 
-  void _openSos(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SosScreen()),
-    );
+  void _recenter(AppController controller) {
+    final me = controller.me;
+    if (me?.lat == null || me?.lon == null) return;
+    try {
+      _map.move(LatLng(me!.lat!, me.lon!), 15);
+    } on Object {
+      // Map not attached yet; nothing to recenter.
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
+    final controller = AppScope.of(context);
+    final family = controller.family;
     final double top = MediaQuery.of(context).padding.top;
+    if (family == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
     return Stack(
       children: [
         Positioned.fill(
-          child: FamilyMap(
-            family: state.family,
-            selectedId: state.focusedMember.id,
-            onSelect: (member) {
-              state.selectMember(member.id);
-              _openMember(context, member);
-            },
-            onHomeTap: () => state.setTab(1),
+          child: BaytiMap(
+            family: family,
+            members: controller.members,
+            selectedId: controller.focusedMember?.id,
+            mapController: _map,
+            tileProvider: widget.tiles,
+            onSelect: (member) => _openMember(controller, member),
           ),
         ),
         Positioned(
@@ -61,7 +80,7 @@ class MapScreen extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    AppColors.canvas.withValues(alpha: 0.96),
+                    AppColors.canvas.withValues(alpha: 0.94),
                     AppColors.canvas.withValues(alpha: 0.0),
                   ],
                 ),
@@ -93,7 +112,7 @@ class MapScreen extends StatelessWidget {
           top: top + 8,
           left: 18,
           right: 18,
-          child: _FamilyHeader(state: state),
+          child: _FamilyHeader(controller: controller),
         ),
         Positioned(
           right: 16,
@@ -102,12 +121,23 @@ class MapScreen extends StatelessWidget {
             children: [
               _MapControlButton(
                 icon: Icons.my_location_rounded,
-                onTap: () => state.selectMember(null),
+                onTap: () => _recenter(controller),
               ),
               const SizedBox(height: 10),
               _MapControlButton(
-                icon: Icons.layers_outlined,
-                onTap: () {},
+                icon: Icons.home_outlined,
+                onTap: () {
+                  final family = controller.family;
+                  if (family == null || !family.hasHome) return;
+                  try {
+                    _map.move(
+                      LatLng(family.homeLat!, family.homeLon!),
+                      14.5,
+                    );
+                  } on Object {
+                    // Not attached yet.
+                  }
+                },
               ),
             ],
           ),
@@ -115,16 +145,21 @@ class MapScreen extends StatelessWidget {
         Positioned(
           left: 18,
           right: 18,
-          bottom: 96,
-          child: _NowSheet(state: state, onOpenMember: (member) {
-            state.selectMember(member.id);
-            _openMember(context, member);
-          }),
+          bottom: 116,
+          child: _NowSheet(
+            controller: controller,
+            onOpenMember: (member) => _openMember(controller, member),
+          ),
         ),
         Positioned(
           right: 10,
-          bottom: 330,
-          child: SosButton(size: 56, onPressed: () => _openSos(context)),
+          bottom: 340,
+          child: SosButton(
+            size: 56,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SosScreen()),
+            ),
+          ),
         ),
       ],
     );
@@ -132,13 +167,14 @@ class MapScreen extends StatelessWidget {
 }
 
 class _FamilyHeader extends StatelessWidget {
-  const _FamilyHeader({required this.state});
+  const _FamilyHeader({required this.controller});
 
-  final AppState state;
+  final AppController controller;
 
   @override
   Widget build(BuildContext context) {
-    final preview = state.members.take(3).toList();
+    final family = controller.family;
+    final preview = controller.members.take(3).toList();
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
@@ -156,7 +192,7 @@ class _FamilyHeader extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 34 + 22.0 * (preview.length - 1),
+            width: preview.isEmpty ? 0 : 34 + 22.0 * (preview.length - 1),
             height: 34,
             child: Stack(
               children: [
@@ -174,7 +210,7 @@ class _FamilyHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  state.family.name,
+                  family?.name ?? 'Your family',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.subtitle.copyWith(
@@ -189,14 +225,18 @@ class _FamilyHeader extends StatelessWidget {
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: AppColors.ok,
+                        color: controller.locationWatching
+                            ? AppColors.ok
+                            : AppColors.faint,
                       ),
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      '${state.homeCount} home · ${state.outCount} out',
+                      controller.locationWatching
+                          ? '${controller.homeCount} home · ${controller.outCount} out'
+                          : 'Location paused',
                       style: AppText.caption.copyWith(fontSize: 12),
                     ),
                   ],
@@ -204,37 +244,42 @@ class _FamilyHeader extends StatelessWidget {
               ],
             ),
           ),
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.canvas,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: const Icon(
-                  Icons.notifications_none_rounded,
-                  size: 19,
-                  color: AppColors.inkSoft,
-                ),
+          GestureDetector(
+            onTap: () => controller.setTab(2),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.canvas,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.line),
               ),
-              Positioned(
-                right: 9,
-                top: 9,
-                child: Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: AppColors.accent,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 1.5),
+              child: Stack(
+                children: [
+                  const Center(
+                    child: Icon(
+                      Icons.notifications_none_rounded,
+                      size: 19,
+                      color: AppColors.inkSoft,
+                    ),
                   ),
-                ),
+                  if (controller.incomingAlert != null)
+                    Positioned(
+                      right: 9,
+                      top: 9,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            ],
+            ),
           ),
         ],
       ),
@@ -269,14 +314,14 @@ class _MapControlButton extends StatelessWidget {
 }
 
 class _NowSheet extends StatelessWidget {
-  const _NowSheet({required this.state, required this.onOpenMember});
+  const _NowSheet({required this.controller, required this.onOpenMember});
 
-  final AppState state;
+  final AppController controller;
   final ValueChanged<FamilyMember> onOpenMember;
 
   @override
   Widget build(BuildContext context) {
-    final visible = state.visibleMembers;
+    final visible = controller.visibleMembers;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
       decoration: BoxDecoration(
@@ -316,7 +361,9 @@ class _NowSheet extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.okSoft,
+                  color: controller.locationWatching
+                      ? AppColors.okSoft
+                      : AppColors.lineSoft,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(
@@ -324,18 +371,22 @@ class _NowSheet extends StatelessWidget {
                     Container(
                       width: 5,
                       height: 5,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: AppColors.ok,
+                        color: controller.locationWatching
+                            ? AppColors.ok
+                            : AppColors.faint,
                       ),
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      'Live',
+                      controller.locationWatching ? 'Live' : 'Paused',
                       style: AppText.micro.copyWith(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.ok,
+                        color: controller.locationWatching
+                            ? AppColors.ok
+                            : AppColors.faint,
                       ),
                     ),
                   ],
@@ -344,44 +395,55 @@ class _NowSheet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Row(
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
             children: [
               ChipPill(
                 label: 'Everyone',
-                selected: state.filter == MapFilter.everyone,
-                onTap: () => state.setFilter(MapFilter.everyone),
+                selected: controller.filter == MapFilter.everyone,
+                onTap: () => controller.setFilter(MapFilter.everyone),
               ),
               const SizedBox(width: 8),
               ChipPill(
                 label: 'At home',
-                selected: state.filter == MapFilter.home,
-                onTap: () => state.setFilter(MapFilter.home),
+                selected: controller.filter == MapFilter.home,
+                onTap: () => controller.setFilter(MapFilter.home),
               ),
               const SizedBox(width: 8),
               ChipPill(
                 label: 'Out',
-                selected: state.filter == MapFilter.out,
-                onTap: () => state.setFilter(MapFilter.out),
+                selected: controller.filter == MapFilter.out,
+                onTap: () => controller.setFilter(MapFilter.out),
               ),
             ],
+            ),
           ),
           const SizedBox(height: 12),
           SizedBox(
             height: 104,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.zero,
-              itemCount: visible.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) {
-                final member = visible[index];
-                return _MemberCard(
-                  member: member,
-                  selected: member.id == state.focusedMember.id,
-                  onTap: () => onOpenMember(member),
-                );
-              },
-            ),
+            child: visible.isEmpty
+                ? Center(
+                    child: Text(
+                      'Nobody in this group right now',
+                      style: AppText.caption,
+                    ),
+                  )
+                : ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.zero,
+                    itemCount: visible.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) {
+                      final member = visible[index];
+                      return _MemberCard(
+                        member: member,
+                        selected: member.id == controller.focusedMember?.id,
+                        lowThreshold: controller.settings.lowBatteryThreshold,
+                        onTap: () => onOpenMember(member),
+                      );
+                    },
+                  ),
           ),
         ],
       ),
@@ -394,11 +456,13 @@ class _MemberCard extends StatelessWidget {
     required this.member,
     required this.selected,
     required this.onTap,
+    required this.lowThreshold,
   });
 
   final FamilyMember member;
   final bool selected;
   final VoidCallback onTap;
+  final int lowThreshold;
 
   @override
   Widget build(BuildContext context) {
@@ -454,7 +518,11 @@ class _MemberCard extends StatelessWidget {
                   children: [
                     StatusPill.forMember(member, compact: true),
                     const Spacer(),
-                    BatteryTag(battery: member.battery, compact: true),
+                    BatteryTag(
+                      battery: member.battery,
+                      compact: true,
+                      lowThreshold: lowThreshold,
+                    ),
                   ],
                 ),
               ],

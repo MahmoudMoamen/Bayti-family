@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart';
+import '../../state/app_controller.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
 import '../../widgets/app_button.dart';
-import 'family_setup_screen.dart';
+import '../../widgets/error_banner.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -14,17 +15,17 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final TextEditingController _controller = TextEditingController(text: 'Mahmoud');
-  Color _color = AppColors.primary;
+  final TextEditingController _controller = TextEditingController();
+  int _color = defaultAvatarColor();
+  bool _filled = false;
 
-  static const List<Color> _swatches = <Color>[
-    AppColors.primary,
-    Color(0xFF2F6FA8),
-    Color(0xFFC26B4A),
-    Color(0xFF8C6BC4),
-    Color(0xFFC2557A),
-    Color(0xFF3F8F8A),
-  ];
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_filled) return;
+    _filled = true;
+    _controller.text = AppScope.of(context).profile?.name ?? '';
+  }
 
   @override
   void dispose() {
@@ -33,25 +34,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   String get _initials {
-    final parts = _controller.text.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty || parts.first.isEmpty) return 'M';
+    final parts =
+        _controller.text.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
+    if (parts.isEmpty) return '?';
     if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
     return (parts.first.substring(0, 1) + parts.last.substring(0, 1))
         .toUpperCase();
   }
 
-  void _continue() {
-    AppScope.of(context).completeProfile(
+  Future<void> _continue() async {
+    await AppScope.of(context).completeProfile(
       name: _controller.text,
-      color: _color,
-    );
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const FamilySetupScreen()),
+      colorValue: _color,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -59,24 +59,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 8),
-              Material(
-                color: AppColors.card,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => Navigator.of(context).pop(),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.line),
-                    ),
-                    child: const Icon(Icons.arrow_back_rounded, size: 20),
-                  ),
-                ),
-              ),
               const SizedBox(height: 26),
               Text('What should we\ncall you?', style: AppText.display),
               const SizedBox(height: 10),
@@ -96,14 +78,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
-                        Color.lerp(_color, Colors.white, 0.24)!,
-                        _color,
+                        Color.lerp(Color(_color), Colors.white, 0.24)!,
+                        Color(_color),
                       ],
                     ),
                     border: Border.all(color: Colors.white, width: 4),
                     boxShadow: [
                       BoxShadow(
-                        color: _color.withValues(alpha: 0.3),
+                        color: Color(_color).withValues(alpha: 0.3),
                         blurRadius: 26,
                         offset: const Offset(0, 12),
                       ),
@@ -134,6 +116,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   controller: _controller,
                   onChanged: (_) => setState(() {}),
                   textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.done,
                   style: AppText.bodyMedium.copyWith(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
@@ -146,7 +129,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  for (final color in _swatches)
+                  for (final color in kAvatarColors)
                     Padding(
                       padding: const EdgeInsets.only(right: 12),
                       child: GestureDetector(
@@ -155,7 +138,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color: color,
+                            color: Color(color),
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: _color == color
@@ -165,7 +148,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: color.withValues(alpha: 0.3),
+                                color: Color(color).withValues(alpha: 0.3),
                                 blurRadius: 10,
                                 offset: const Offset(0, 4),
                               ),
@@ -183,8 +166,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                 ],
               ),
+              if (controller.errorMessage != null) ...[
+                const SizedBox(height: 18),
+                ErrorBanner(
+                  message: controller.errorMessage!,
+                  onDismiss: controller.clearError,
+                ),
+              ],
               const Spacer(),
-              PrimaryButton(label: 'Continue', onPressed: _continue),
+              PrimaryButton(
+                label: 'Continue',
+                loading: controller.busy,
+                onPressed: _continue,
+              ),
               const SizedBox(height: 22),
             ],
           ),

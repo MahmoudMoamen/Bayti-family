@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app.dart';
-import '../../data/sample_data.dart';
-import '../../services/whatsapp_alert_service.dart';
-import '../../state/app_state.dart';
+import '../../models/sos_alert.dart';
+import '../../state/app_controller.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
 import '../../utils/time_format.dart';
@@ -15,28 +14,28 @@ class SosScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
+    final controller = AppScope.of(context);
     return Scaffold(
       backgroundColor: AppColors.canvas,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
-          child: _buildBody(context, state),
+          child: _body(context, controller),
         ),
       ),
     );
   }
 
-  Widget _buildBody(BuildContext context, AppState state) {
-    switch (state.sosPhase) {
+  Widget _body(BuildContext context, AppController controller) {
+    switch (controller.sosPhase) {
       case SosPhase.idle:
-        return _IdleBody(state: state);
+        return _IdleBody(controller: controller);
       case SosPhase.countdown:
-        return _CountdownBody(state: state);
+        return _CountdownBody(controller: controller);
       case SosPhase.sending:
-        return _SendingBody(state: state);
+        return _SendingBody(controller: controller);
       case SosPhase.sent:
-        return _SentBody(state: state);
+        return _SentBody(controller: controller);
     }
   }
 }
@@ -91,17 +90,18 @@ class _InfoRow extends StatelessWidget {
 }
 
 class _IdleBody extends StatelessWidget {
-  const _IdleBody({required this.state});
+  const _IdleBody({required this.controller});
 
-  final AppState state;
+  final AppController controller;
 
   @override
   Widget build(BuildContext context) {
+    final others = controller.others.length;
     return Column(
       children: [
         const Align(alignment: Alignment.centerLeft, child: _CloseButton()),
         const Spacer(),
-        SosButton(size: 132, onPressed: state.startSos),
+        SosButton(size: 132, onPressed: controller.startSos),
         const SizedBox(height: 36),
         Text(
           'Emergency alert',
@@ -120,12 +120,22 @@ class _IdleBody extends StatelessWidget {
         const Spacer(),
         _InfoRow(
           icon: Icons.timer_outlined,
-          text: 'Tapping SOS starts a 5-second countdown you can cancel.',
+          text:
+              'Tapping SOS starts a ${controller.countdownSeconds}-second countdown you can cancel.',
+        ),
+        const SizedBox(height: 10),
+        _InfoRow(
+          icon: Icons.groups_2_outlined,
+          text: others == 0
+              ? 'Nobody else is in the family yet, so invite someone first.'
+              : 'Reaches $others ${others == 1 ? 'member' : 'members'} in your family instantly.',
         ),
         const SizedBox(height: 10),
         _InfoRow(
           icon: Icons.chat_outlined,
-          text: 'Each member gets their own WhatsApp message. Alerts are one-to-one.',
+          text: controller.settings.whatsappHandoff
+              ? 'WhatsApp opens with the alert ready to send, one member at a time.'
+              : 'WhatsApp handoff is off in Settings. The alert still reaches the family in the app.',
         ),
       ],
     );
@@ -133,9 +143,9 @@ class _IdleBody extends StatelessWidget {
 }
 
 class _CountdownBody extends StatelessWidget {
-  const _CountdownBody({required this.state});
+  const _CountdownBody({required this.controller});
 
-  final AppState state;
+  final AppController controller;
 
   @override
   Widget build(BuildContext context) {
@@ -163,7 +173,7 @@ class _CountdownBody extends StatelessWidget {
             ],
           ),
           child: Text(
-            '${state.countdown}',
+            '${controller.countdown}',
             style: const TextStyle(
               fontSize: 88,
               height: 1.05,
@@ -177,7 +187,7 @@ class _CountdownBody extends StatelessWidget {
         Text('SENDING ALERT IN', style: AppText.overline),
         const SizedBox(height: 12),
         Text(
-          'Your family will get a WhatsApp message with your location.',
+          'Your family will get your location and an alert.',
           textAlign: TextAlign.center,
           style: AppText.body.copyWith(fontSize: 14.5),
         ),
@@ -185,7 +195,7 @@ class _CountdownBody extends StatelessWidget {
         PrimaryButton(
           label: 'Cancel alert',
           color: AppColors.ink,
-          onPressed: state.cancelSos,
+          onPressed: controller.cancelSos,
         ),
       ],
     );
@@ -193,9 +203,9 @@ class _CountdownBody extends StatelessWidget {
 }
 
 class _SendingBody extends StatelessWidget {
-  const _SendingBody({required this.state});
+  const _SendingBody({required this.controller});
 
-  final AppState state;
+  final AppController controller;
 
   @override
   Widget build(BuildContext context) {
@@ -218,11 +228,11 @@ class _SendingBody extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Sending WhatsApp messages now.',
+          'Writing the alert to your family now.',
           style: AppText.body.copyWith(fontSize: 14.5),
         ),
         const SizedBox(height: 24),
-        _DeliveryList(deliveries: state.deliveries),
+        _DeliveryList(deliveries: controller.deliveries),
         const Spacer(),
       ],
     );
@@ -230,14 +240,16 @@ class _SendingBody extends StatelessWidget {
 }
 
 class _SentBody extends StatelessWidget {
-  const _SentBody({required this.state});
+  const _SentBody({required this.controller});
 
-  final AppState state;
+  final AppController controller;
 
   @override
   Widget build(BuildContext context) {
-    final me = state.me;
-    final sentAt = state.sosSentAt ?? kDemoNow;
+    final alert = controller.myAlert;
+    final sentAt = controller.sosSentAt ?? DateTime.now();
+    final message = alert?.message ??
+        'Your family has been alerted. Call back right away.';
     return Column(
       children: [
         const Align(alignment: Alignment.centerLeft, child: _CloseButton()),
@@ -268,7 +280,7 @@ class _SentBody extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '${state.deliveries.length} family members were messaged on WhatsApp at ${clockLabel(sentAt)}.',
+                '${controller.deliveries.length} family ${controller.deliveries.length == 1 ? 'member was' : 'members were'} alerted at ${clockLabel(sentAt)}.',
                 textAlign: TextAlign.center,
                 style: AppText.caption.copyWith(fontSize: 13, height: 1.45),
               ),
@@ -303,11 +315,7 @@ class _SentBody extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      WhatsAppAlert.message(
-                        fromName: me.firstName,
-                        place: me.placeName,
-                        timeLabel: clockLabel(sentAt),
-                      ),
+                      message,
                       style: AppText.small.copyWith(
                         fontSize: 12.5,
                         height: 1.5,
@@ -318,7 +326,7 @@ class _SentBody extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              _DeliveryList(deliveries: state.deliveries),
+              _DeliveryList(deliveries: controller.deliveries),
               const SizedBox(height: 14),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,7 +339,9 @@ class _SentBody extends StatelessWidget {
                   const SizedBox(width: 7),
                   Expanded(
                     child: Text(
-                      'Demo build: delivery is simulated. See docs/WHATSAPP.md to send for real.',
+                      controller.settings.whatsappHandoff
+                          ? 'Each member also got the alert inside Bayti. WhatsApp was opened so you can send it from your own number.'
+                          : 'Each member got the alert inside Bayti. WhatsApp handoff is off in Settings.',
                       style: AppText.micro.copyWith(
                         fontSize: 10.5,
                         height: 1.45,
@@ -347,14 +357,14 @@ class _SentBody extends StatelessWidget {
         const SizedBox(height: 10),
         PrimaryButton(
           label: "I'm safe, cancel alert",
-          onPressed: state.cancelSos,
+          onPressed: controller.cancelSos,
         ),
         const SizedBox(height: 10),
         SoftButton(
           label: 'Call 123 · ambulance',
           icon: Icons.call_outlined,
           height: 48,
-          onPressed: () {},
+          onPressed: () => controller.launcher.call('123'),
         ),
       ],
     );
@@ -368,6 +378,20 @@ class _DeliveryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (deliveries.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Text(
+          'Nobody else is in this family yet.',
+          style: AppText.caption.copyWith(fontSize: 12.5),
+        ),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         color: AppColors.card,
@@ -414,7 +438,8 @@ class _DeliveryList extends StatelessWidget {
                   ),
                   Row(
                     children: [
-                      if (deliveries[i].status == DeliveryStatus.sent)
+                      if (deliveries[i].status == DeliveryStatus.delivered ||
+                          deliveries[i].status == DeliveryStatus.opened)
                         const Icon(
                           Icons.done_all_rounded,
                           size: 14,
@@ -426,9 +451,12 @@ class _DeliveryList extends StatelessWidget {
                         style: AppText.micro.copyWith(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: deliveries[i].status == DeliveryStatus.sent
-                              ? AppColors.ok
-                              : AppColors.faint,
+                          color:
+                              deliveries[i].status == DeliveryStatus.delivered ||
+                                      deliveries[i].status ==
+                                          DeliveryStatus.opened
+                                  ? AppColors.ok
+                                  : AppColors.faint,
                         ),
                       ),
                     ],

@@ -27,6 +27,8 @@ class MemberAvatar extends StatelessWidget {
         return AppColors.faint;
       case MemberStatus.offline:
         return AppColors.faint;
+      case MemberStatus.unknown:
+        return AppColors.line;
     }
   }
 
@@ -46,7 +48,8 @@ class MemberAvatar extends StatelessWidget {
             member.color,
           ],
         ),
-        border: ring ? Border.all(color: Colors.white, width: size * 0.055) : null,
+        border:
+            ring ? Border.all(color: Colors.white, width: size * 0.055) : null,
         boxShadow: [
           BoxShadow(
             color: member.color.withValues(alpha: 0.26),

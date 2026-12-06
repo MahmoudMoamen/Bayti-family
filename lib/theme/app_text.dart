@@ -88,3 +88,4 @@ class AppText {
     letterSpacing: -0.1,
   );
 }
+

@@ -23,3 +23,4 @@ String shortAgo(DateTime then, {DateTime? now}) {
   if (diff.inHours < 24) return '${diff.inHours}h';
   return '${diff.inDays}d';
 }
+

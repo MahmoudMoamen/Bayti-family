@@ -2,16 +2,18 @@ import 'dart:convert';
 
 /// Everything the app needs to reach the family on WhatsApp.
 ///
-/// Production path: one Cloud API **template** message per member (WhatsApp
-/// does not let a business post into an existing consumer group). The demo
-/// build only builds the payloads and simulates delivery - see docs/WHATSAPP.md.
+/// The in-app path is real: the alert document is written to Firestore and the
+/// other phones show it immediately. WhatsApp itself is reached either by
+/// opening WhatsApp with the message ready (`chatLink`, what the app does) or
+/// by the Cloud Function in `functions/`, which sends the approved template to
+/// every member through the WhatsApp Cloud API.
 class WhatsAppAlert {
   const WhatsAppAlert._();
 
   static const String templateName = 'family_sos_alert';
   static const String templateLanguage = 'en';
 
-  /// Human-readable alert, also used for the `wa.me` fallback link.
+  /// Human-readable alert, also used for the `wa.me` link.
   static String message({
     required String fromName,
     required String place,
@@ -22,8 +24,7 @@ class WhatsAppAlert {
         'Please call back right away.';
   }
 
-  /// Fallback that works without any backend: opens WhatsApp with the text
-  /// pre-filled, from the sender's own number.
+  /// Opens WhatsApp with the text ready, from the sender's own number.
   static Uri chatLink({required String phone, required String text}) {
     final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
     return Uri.parse('https://wa.me/$digits?text=${Uri.encodeComponent(text)}');
@@ -66,7 +67,6 @@ class WhatsAppAlert {
     };
   }
 
-  /// Pretty-printed payload, handy for debugging and for the docs.
   static String payloadPreview({
     required String toPhone,
     required String fromName,

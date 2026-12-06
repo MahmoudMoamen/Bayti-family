@@ -1,54 +1,79 @@
 # WhatsApp alerts
 
-## What the app does today (sample build)
+Bayti does not send SMS and does not pretend to. It uses WhatsApp, which every
+phone in Egypt already has, and it does it in a way that works without an
+expensive business account.
 
-`lib/services/whatsapp_alert_service.dart` builds everything a backend needs and
-the SOS screen shows the result:
+## Two layers
 
-- `WhatsAppAlert.message(...)` — the alert text.
-- `WhatsAppAlert.chatLink(...)` — `https://wa.me/<number>?text=<encoded>`, a
-  fallback that opens WhatsApp from the sender's own phone with the text ready.
-- `WhatsAppAlert.cloudApiPayload(...)` — the exact JSON body for
-  `POST https://graph.facebook.com/v21.0/{phone_number_id}/messages` using a
-  template named `family_sos_alert` in `en`.
+**1. The handoff, on the sender's phone.** When the SOS countdown finishes the
+app opens WhatsApp with a prepared message. One tap sends it. This works with a
+personal WhatsApp account, needs no server, and is what happens today when you
+run the app in local mode or without the Cloud Function deployed.
 
-Delivery in the demo is simulated. No message leaves the device.
+**2. The server fan-out, optional.** With the Cloud Function in `functions/`
+deployed and WhatsApp Cloud API credentials set, the alert is also sent from the
+server to every family member as an approved template message, so the sender
+does not have to message each person one by one.
 
-## Why one message per member, not one message to the group
+## One message per member, not a group
 
-The Cloud API cannot post into an existing consumer group:
+It would be simpler to create a WhatsApp group and drop one message in it. Bayti
+does not, for three reasons:
 
-- **Groups API** works only with groups the business **creates through the API**,
-  joined by invite link, capped at **8 participants**, and it requires an
-  **Official Business Account**. A group you already have on your phone cannot be
-  attached to the business number, so it stays out of reach — the 8-participant
-  cap is not the blocker.
-- **One-to-one template messages** reach every member reliably, with delivery
-  status per person. That is what this app uses.
+1. A group message is one notification for the whole family. If someone has the
+   group muted, they miss the alert. A direct message is a direct notification.
+2. The app knows which members were actually reached only if it sends
+   individually. The `deliveries` map on the alert document records per member
+   status, so the sender sees who got it.
+3. Groups require everyone to be added by a person. A family that joins later
+   would need to be re-added by hand. Per-member sends follow the member list in
+   Firestore automatically.
 
-If you ever want the API-created group: it is a separate, small, invite-only group
-created and owned by the business, and everyone joins by link. It is not the
-family's existing group, and messages there still count against template rules.
+## The template
 
-## Template to submit for approval
-
-Name `family_sos_alert`, category **Utility**, language `en`, body:
+The Cloud Function sends one approved template, `family_sos_alert`, category
+Utility, language `en`. Body:
 
 ```
-{{1}} needs help now. Last location: {{2}} ({{3}}). Please call back right away.
+{{1}} needs help. Last known location: {{2}}, at {{3}}.
 ```
 
-Three body parameters: the sender's first name, their last known place, and the
-time. The payload in `cloudApiPayload()` also carries a URL button parameter so
-the button can deep-link to the live location page.
+- `{{1}}` the sender's name
+- `{{2}}` the place label, for example "Home, Dokki" or "30.03, 31.21"
+- `{{3}}` the time, 24 hour, Cairo time
 
-## Suggested backend
+Create it in WhatsApp Manager, then wait for approval (usually minutes). Utility
+templates for a genuine alert are normally approved; avoid marketing language
+and avoid words that read like advertising.
 
-1. Cloud Function `onSos` triggered by the SOS document.
-2. Load the family's members (E.164 numbers) from Firestore.
-3. For each member, `POST /messages` with the template payload.
-4. Store each `message_id` and the webhook status (`sent`, `delivered`, `read`,
-   `failed`) back on the alert document, so the app can show real ticks.
-5. Rate-limit: one alert per member per 60 seconds; log every send.
+## Credentials
 
-Keep the system-user token in Secret Manager, never in the app bundle.
+Two secrets, never in the repository:
+
+```bash
+firebase functions:secrets:set WHATSAPP_TOKEN
+firebase functions:secrets:set WHATSAPP_PHONE_ID
+```
+
+`WHATSAPP_TOKEN` is a permanent System User token from Meta Business Settings
+with `whatsapp_business_messaging` permission. `WHATSAPP_PHONE_ID` is the phone
+number ID shown at the top of the WhatsApp API setup page, not the phone number
+itself.
+
+## Rules that matter
+
+- The recipient must have messaged your business number at least once, or be in
+  an approved template flow. For a family app, the honest setup is: each member
+  sends "hi" to the Bayti number once when they join. `docs/SETUP.md` says so.
+- A template message costs a small amount per conversation in most countries.
+  Check current Meta pricing before promising a free service.
+- If the token or phone ID is missing, the function records `failed` for each
+  member with the reason, and the app still shows the handoff path. Nothing
+  silently disappears.
+
+## What the app shows
+
+The SOS screen after sending lists each member with a status: sent, delivered,
+failed, or "needs WhatsApp opened" for the handoff path. The data comes from the
+`deliveries` map the function writes back onto the alert document.
